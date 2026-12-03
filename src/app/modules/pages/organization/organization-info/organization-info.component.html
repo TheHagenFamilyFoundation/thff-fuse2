@@ -38,7 +38,7 @@
         size="sm"
         [saving]="orgInfoSaving"
         [savedFlash]="orgInfoSavedFlash"
-        [idleHint]="editing && !orgInfoSaving && !orgInfoSavedFlash ? 'Click Save to apply your changes.' : ''" />
+        [idleHint]="editing && !orgInfoSaving && !orgInfoSavedFlash ? 'Edits are kept in this browser until you save or cancel.' : ''" />
     <div class="flex flex-col mt-2">
         <div *ngIf="editing">
             <form *ngIf="groupedForm" [formGroup]="groupedForm" class="w-full max-w-lg">
