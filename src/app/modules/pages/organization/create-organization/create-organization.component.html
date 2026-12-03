@@ -14,12 +14,64 @@
                 class="sm:col-span-2 md:col-span-4 flex flex-col flex-auto p-6 bg-card shadow rounded-2xl overflow-hidden"
             >
                 <div class="flex flex-col mt-2">
-                    <div
-                        class="text-lg font-medium tracking-tight leading-6 truncate mb-6"
-                    >
-                        Please fill out all required fields.
+                    <div class="flex flex-col sm:flex-row sm:items-start sm:justify-between gap-3 mb-6">
+                        <div>
+                            <div class="text-lg font-medium tracking-tight leading-6">
+                                Please fill out all required fields.
+                            </div>
+                            <p class="mt-1 mb-0 text-sm text-secondary">
+                                Your answers are saved temporarily in this browser while you work, so a refresh won’t wipe the form.
+                            </p>
+                        </div>
+                        <div class="flex items-center gap-3 shrink-0">
+                            <app-autosave-status
+                                size="sm"
+                                [saving]="draftSaving"
+                                [savedFlash]="draftSaved"
+                                savedLabel="Draft saved"
+                                [idleHint]="hasDraft && !draftSaving && !draftSaved ? 'Draft available' : ''"
+                            />
+                            <button
+                                *ngIf="hasDraft"
+                                mat-stroked-button
+                                type="button"
+                                class="text-sm"
+                                (click)="clearDraft()"
+                            >
+                                Clear draft
+                            </button>
+                        </div>
                     </div>
                     <form [formGroup]="groupedForm" class="w-full">
+                        <div
+                            *ngIf="isDuplicateOrgError"
+                            #duplicateAlert
+                            class="mb-6"
+                        >
+                            <fuse-alert
+                                type="error"
+                                appearance="outline"
+                                [showIcon]="true"
+                                [dismissible]="true"
+                                (dismissedChanged)="onDuplicateAlertDismissed($event)"
+                            >
+                                <span fuseAlertTitle>Organization already exists</span>
+                                <div>
+                                    <ng-container *ngIf="duplicateExistingLegalName; else genericDuplicate">
+                                        An organization named
+                                        <strong>{{ duplicateExistingLegalName }}</strong>
+                                        is already registered.
+                                    </ng-container>
+                                    <ng-template #genericDuplicate>
+                                        An organization with this legal name is already registered.
+                                    </ng-template>
+                                    Ask a teammate on that organization to invite you, or
+                                    <a class="thff-link" [href]="duplicateSupportMailto">
+                                        contact support
+                                    </a>.
+                                </div>
+                            </fuse-alert>
+                        </div>
                         <div class="flex flex-wrap -mx-3 mb-6">
                             <div class="w-full px-3">
                                 <label
@@ -45,6 +97,15 @@
                                     >
                                         Legal Name is
                                         <strong>required</strong>
+                                    </mat-error>
+                                    <mat-error
+                                        *ngIf="
+                                            groupedForm
+                                                .get('legalName')
+                                                ?.hasError('duplicate')
+                                        "
+                                    >
+                                        This legal name matches an existing organization
                                     </mat-error>
                                 </mat-form-field>
                             </div>
@@ -547,13 +608,6 @@
                                     </span>
                                 </button>
                             </div>
-                        </div>
-                        <div
-                            class="text-lg font-medium tracking-tight leading-6 truncate text-center my-6"
-                        >
-                            <mat-error *ngIf="showMessage">
-                                {{ message }}
-                            </mat-error>
                         </div>
                     </div>
                 </div>
