@@ -20,6 +20,7 @@ import { MatPaginatorModule } from '@angular/material/paginator';
 import { MatSnackBarModule } from '@angular/material/snack-bar';
 import { MatSelectModule } from '@angular/material/select';
 import { TranslocoModule } from '@ngneat/transloco';
+import { FuseAlertModule } from '@fuse/components/alert';
 import { FuseCardModule } from '@fuse/components/card';
 import { SharedModule } from 'app/shared/shared.module';
 import { EditableModule } from '@ngneat/edit-in-place';
@@ -79,6 +80,7 @@ import { Upload501c3DialogComponent } from './org-doc501c3/upload-501c3-dialog/u
         MatSnackBarModule,
         MatSelectModule,
         TranslocoModule,
+        FuseAlertModule,
         FuseCardModule,
         SharedModule,
         EditableModule,

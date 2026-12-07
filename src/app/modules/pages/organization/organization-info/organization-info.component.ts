@@ -26,7 +26,7 @@ import { ErrorStateMatcher } from '@angular/material/core';
 
 // import { HttpClient, HttpHeaders } from '@angular/common/http';
 import { Subscription } from 'rxjs';
-import { finalize } from 'rxjs/operators';
+import { debounceTime, finalize } from 'rxjs/operators';
 import { MatSnackBar } from '@angular/material/snack-bar';
 
 import { environment } from 'environments/environment';
@@ -41,6 +41,13 @@ import {
     foundedYearSelectOptions,
     foundedYearToSelectValue,
 } from 'app/core/utilities/founded-year-options';
+import {
+    clearOrgFormDraft,
+    orgCreateDraftHasMeaningfulContent,
+    orgInfoEditDraftKey,
+    readOrgFormDraft,
+    writeOrgFormDraft,
+} from 'app/core/utilities/org-form-draft.storage';
 import {
     normalizeZipForSave,
     US_ZIP_PATTERN,
@@ -96,6 +103,8 @@ export class OrganizationInfoComponent implements OnInit, OnDestroy, OnChanges {
     directorEditing = false;
 
     private formMessageSub?: Subscription;
+    private editDraftSub?: Subscription;
+    private editDraftRestored = false;
 
     private orgInfoSaveInflight = 0;
     orgInfoSaving = false;
@@ -296,6 +305,9 @@ export class OrganizationInfoComponent implements OnInit, OnDestroy, OnChanges {
             return;
         }
         this.orgID = this.org._id;
+        if (!changes['org'].firstChange) {
+            this.editDraftRestored = false;
+        }
         if (this.hydrateFromParentOrg()) {
             return;
         }
@@ -306,7 +318,90 @@ export class OrganizationInfoComponent implements OnInit, OnDestroy, OnChanges {
 
     ngOnDestroy(): void {
         this.formMessageSub?.unsubscribe();
+        this.editDraftSub?.unsubscribe();
         this.clearOrgInfoSavedTimer();
+    }
+
+    private get currentUserId(): string {
+        try {
+            const raw = localStorage.getItem('currentUser');
+            if (!raw) {
+                return '';
+            }
+            const user = JSON.parse(raw);
+            return user?._id ? String(user._id) : '';
+        } catch {
+            return '';
+        }
+    }
+
+    private get editDraftKey(): string {
+        const scope =
+            this.orgInfo?.organizationInfoID ||
+            this.orgInfo?._id ||
+            this.orgID ||
+            this.org?._id ||
+            '';
+        return orgInfoEditDraftKey(String(scope), this.currentUserId);
+    }
+
+    private clearEditDraft(): void {
+        clearOrgFormDraft(this.editDraftKey);
+    }
+
+    private bindEditDraftAutosave(): void {
+        this.editDraftSub?.unsubscribe();
+        if (!this.groupedForm) {
+            return;
+        }
+        this.editDraftSub = this.groupedForm.valueChanges
+            .pipe(debounceTime(800))
+            .subscribe(() => {
+                if (this.mode !== 'edit') {
+                    return;
+                }
+                const form = this.groupedForm.getRawValue() as Record<string, unknown>;
+                if (!orgCreateDraftHasMeaningfulContent(form)) {
+                    this.clearEditDraft();
+                    return;
+                }
+                writeOrgFormDraft(this.editDraftKey, this.currentUserId, form);
+            });
+    }
+
+    /** Once per org load: offer unfinished grouped-edit draft after refresh. */
+    private tryRestoreEditDraftOnce(): void {
+        if (this.editDraftRestored || !(this.inOrg || this.directorEditing)) {
+            return;
+        }
+        const draft = readOrgFormDraft(this.editDraftKey);
+        if (!draft?.form || !orgCreateDraftHasMeaningfulContent(draft.form)) {
+            return;
+        }
+        this.editDraftRestored = true;
+        const ref = this._snackBar.open(
+            'You have unsaved organization edits',
+            'Restore',
+            { duration: 10000 },
+        );
+        ref.onAction().subscribe(() => {
+            this.mode = 'edit';
+            this.editing = true;
+            this.groupedForm.patchValue(draft.form, { emitEvent: false });
+            this._snackBar.open('Unsaved edits restored — click Save when ready', 'Dismiss', {
+                duration: 5000,
+            });
+            this._cdr.markForCheck();
+        });
+    }
+
+    /** Apply browser draft when the user opens grouped edit after a refresh. */
+    private applyEditDraftIfPresent(): void {
+        const draft = readOrgFormDraft(this.editDraftKey);
+        if (!draft?.form || !orgCreateDraftHasMeaningfulContent(draft.form)) {
+            return;
+        }
+        this.groupedForm.patchValue(draft.form, { emitEvent: false });
     }
 
     private clearOrgInfoSavedTimer(): void {
@@ -440,6 +535,7 @@ export class OrganizationInfoComponent implements OnInit, OnDestroy, OnChanges {
         }
 
         this.initGroupedForm();
+        this.tryRestoreEditDraftOnce();
     }
 
     //when toggling the full form
@@ -578,6 +674,7 @@ export class OrganizationInfoComponent implements OnInit, OnDestroy, OnChanges {
 
         this.initFormControls();
         this.wireFormMessageClear();
+        this.bindEditDraftAutosave();
     }
 
     initFormControls(): void {
@@ -764,6 +861,7 @@ export class OrganizationInfoComponent implements OnInit, OnDestroy, OnChanges {
         ) {
             this.orgInfo = saved;
         }
+        this.clearEditDraft();
         this.setFields();
         this.refreshOrg.emit(true);
         this.flashOrgInfoSaved();
@@ -773,7 +871,9 @@ export class OrganizationInfoComponent implements OnInit, OnDestroy, OnChanges {
         const msg =
             err?.error?.message ||
             (err?.error?.code === 'ORG001'
-                ? 'An organization with this legal name already exists.'
+                ? err?.error?.existingLegalName
+                    ? `An organization named "${err.error.existingLegalName}" already exists.`
+                    : 'An organization with this legal name already exists.'
                 : null) ||
             'Could not save organization profile. Please try again.';
         this.showMessage = true;
@@ -830,9 +930,7 @@ export class OrganizationInfoComponent implements OnInit, OnDestroy, OnChanges {
     }
 
     cancelGroupedEdition(): void {
-        // this.groupedForm.setValue(this.orgObj);
-
-        //reset values
+        this.clearEditDraft();
         this.setFields();
     }
 
@@ -840,6 +938,9 @@ export class OrganizationInfoComponent implements OnInit, OnDestroy, OnChanges {
         this.mode = mode;
 
         this.resetFormValues();
+        if (mode === 'edit') {
+            this.applyEditDraftIfPresent();
+        }
 
         this.checkEditing(mode);
     }
